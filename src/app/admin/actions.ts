@@ -8,6 +8,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { checkPassword, endSession, requireAdmin, startSession } from "@/lib/auth";
 import * as db from "@/lib/db";
+import { isFrameShape, type FrameShape } from "@/data/portfolio";
 
 const text = (f: FormData, k: string, max = 2000) => String(f.get(k) ?? "").trim().slice(0, max);
 const int = (f: FormData, k: string, min: number, max: number, fallback: number) => {
@@ -55,7 +56,7 @@ export async function saveProjectAction(form: FormData) {
       thumbnail: text(form, "thumbnail", 1000),
       preview: text(form, "preview", 1000),
       videoUrl: text(form, "videoUrl", 1000),
-      vertical: form.get("vertical") === "on",
+      shape: isFrameShape(form.get("shape")) ? (form.get("shape") as FrameShape) : "wide",
       description: text(form, "description", 1500),
       role: text(form, "role", 160),
       tools: text(form, "tools", 400)
@@ -133,6 +134,14 @@ export async function saveBtsAction(form: FormData) {
   );
   refresh("/admin/bts");
   back("/admin/bts", id ? "Item saved." : "Item added.");
+}
+
+/* ---------- visitor comments ---------- */
+export async function deleteCommentAction(form: FormData) {
+  await requireAdmin();
+  await db.deleteComment(text(form, "id", 100));
+  revalidatePath("/admin/comments");
+  back("/admin/comments", "Comment deleted.");
 }
 
 export async function deleteBtsAction(form: FormData) {

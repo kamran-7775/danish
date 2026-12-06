@@ -10,9 +10,16 @@
  *  - Clicking "Watch full" (or double-clicking a clip) opens the full video in a modal.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { portfolio, type Project } from "@/data/portfolio";
+import { portfolio, projectShape, shapeInfo, type Project } from "@/data/portfolio";
+
+/** "" for 16:9, otherwise " is-vertical is-<shape>" (a framed, centred card). */
+const shapeClass = (p: Project) => {
+  const s = projectShape(p);
+  return s === "wide" ? "" : ` is-vertical is-${s}`;
+};
 import { isVideoFile, toEmbedUrl } from "@/lib/utils";
 import Band from "./Band";
+import Engage from "./Engage";
 import { PlayIcon } from "./Icons";
 
 type Track = { category: string; band: string };
@@ -70,7 +77,7 @@ function Slate({ project, index }: { project: Project; index: number }) {
           <span>{String(index + 1).padStart(2, "0")}</span>
         </div>
         <div className="slate__foot">
-          <span>{project.vertical ? "9:16" : "16:9"}</span>
+          <span>{shapeInfo(projectShape(project)).ratio}</span>
           <span>{FPS} FPS</span>
           <span className="slate__dot" />
         </div>
@@ -240,7 +247,7 @@ function WorkSuite({ projects, workSections }: { projects: Project[]; workSectio
                 </div>
                 <div className="monitor__screen" style={{ "--hue": p.hue } as CSSProperties}>
                   <div className="monitor__ambient" aria-hidden="true" />
-                  <div className={`monitor__frame${p.vertical ? " is-vertical" : ""}`} key={p.id}>
+                  <div className={`monitor__frame${shapeClass(p)}`} key={p.id}>
                     {previewSrc ? (
                       <video src={previewSrc} poster={p.thumbnail || undefined} muted loop autoPlay playsInline aria-hidden="true" />
                     ) : p.thumbnail ? (
@@ -296,7 +303,9 @@ function WorkSuite({ projects, workSections }: { projects: Project[]; workSectio
                     </div>
                     <div>
                       <dt>Format</dt>
-                      <dd>{p.vertical ? "9:16 · Vertical" : "16:9 · Horizontal"}</dd>
+                      <dd>
+                        {shapeInfo(projectShape(p)).ratio} · {shapeInfo(projectShape(p)).name}
+                      </dd>
                     </div>
                   </dl>
                   <ul className="metapanel__tools">
@@ -411,7 +420,7 @@ function WorkSuite({ projects, workSections }: { projects: Project[]; workSectio
                 <path d="M6 6l12 12M18 6L6 18" />
               </svg>
             </button>
-            <div className={`modal__stage${modal.vertical ? " is-vertical" : ""}`}>
+            <div className={`modal__stage${shapeClass(modal)}`}>
               <div className="modal__player">
                 {modal.videoUrl && isVideoFile(modal.videoUrl) ? (
                   <video src={modal.videoUrl} controls autoPlay playsInline poster={modal.thumbnail || undefined} />
@@ -461,6 +470,7 @@ function WorkSuite({ projects, workSections }: { projects: Project[]; workSectio
                 </div>
               </dl>
             </div>
+            <Engage target={modal.id} key={modal.id} />
           </div>
         )}
       </dialog>

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { listCategories, listProjects } from "@/lib/db";
+import { projectShape, shapeInfo } from "@/data/portfolio";
 import { deleteProjectAction, moveProjectAction } from "../../actions";
 import { ConfirmForm } from "@/components/admin/Buttons";
 import Flash, { type Search } from "@/components/admin/Flash";
@@ -56,7 +57,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Sea
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={p.thumbnail} alt="" loading="lazy" />
                       )}
-                      {p.vertical && <span className="row__tag">9:16</span>}
+                      {projectShape(p) !== "wide" && <span className="row__tag">{shapeInfo(projectShape(p)).ratio}</span>}
                     </div>
                     <div className="row__main">
                       <Link href={`/admin/projects/${p.id}`} className="row__title">

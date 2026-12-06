@@ -9,6 +9,7 @@ const LINKS = [
   { href: "/admin/categories", label: "Categories", icon: "☰" },
   { href: "/admin/bts", label: "Behind the scenes", icon: "📷" },
   { href: "/admin/showreel", label: "Showreel", icon: "▶" },
+  { href: "/admin/comments", label: "Comments", icon: "💬" },
 ];
 
 export default function Sidebar() {

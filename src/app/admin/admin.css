@@ -707,3 +707,10 @@ select.adm-input {
 .mf__stats b {
   color: var(--a-text);
 }
+
+/* ---------- visitor comments ---------- */
+.comment-body {
+  margin: 0.3rem 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

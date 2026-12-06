@@ -27,12 +27,29 @@ export type Project = {
   thumbnail: string; // still image, "" for placeholder
   preview: string; // short muted MP4 loop played on hover, "" for none
   videoUrl: string; // full YouTube / Vimeo link
-  vertical?: boolean; // true = 9:16 (Reels / TikTok / Shorts)
+  vertical?: boolean; // true = 9:16 (Reels / TikTok / Shorts). Older field; `shape` wins when set.
+  shape?: FrameShape; // frame shape of the video
   description: string;
   role: string;
   tools: string[];
   hue: number; // 0-360 tint for the placeholder
 };
+
+export type FrameShape = "wide" | "tall" | "portrait" | "square";
+
+/** Frame-shape options, shared by the admin forms and the site. */
+export const FRAME_SHAPES: { v: FrameShape; l: string; ratio: string; name: string }[] = [
+  { v: "wide", l: "Wide (16:9)", ratio: "16:9", name: "Horizontal" },
+  { v: "tall", l: "Tall (9:16)", ratio: "9:16", name: "Vertical" },
+  { v: "portrait", l: "Portrait (4:5)", ratio: "4:5", name: "Portrait" },
+  { v: "square", l: "Square (1:1)", ratio: "1:1", name: "Square" },
+];
+
+export const isFrameShape = (s: unknown): s is FrameShape => FRAME_SHAPES.some((f) => f.v === s);
+
+/** A project's frame shape (falls back to the older `vertical` flag). */
+export const projectShape = (p: Pick<Project, "shape" | "vertical">): FrameShape => p.shape ?? (p.vertical ? "tall" : "wide");
+export const shapeInfo = (s: FrameShape) => FRAME_SHAPES.find((f) => f.v === s)!;
 
 export const portfolio = {
   /* ---------- SEO ---------- */
@@ -86,34 +103,39 @@ export const portfolio = {
 
   education: [
     {
-      school: "Your University / Institute, City",
+      school: "Superior University, City Campus, Lahore",
       detail: "Your degree or course • 2022–2026",
     },
   ],
 
+  /* Experience cards: they take turns sliding to the front every 10 seconds. */
   experience: [
     {
-      period: "2022 – Present",
-      role: "Freelance Video Editor & Cinematography",
+      period: "2024 – Present",
+      role: "Senior Content Creator · DEPLLC",
       description:
-        "Delivering high-quality commercial videos, and social media content with a strong focus on storytelling and audience.",
+        "Planned, shot and edited content for the brand's social channels, from short-form reels to campaign videos.",
+    },
+    {
+      period: "2 Years",
+      role: "President · Superior University",
+      description:
+        "Led the student team at Superior University, City Campus Lahore: organising events, managing members and the media around them.",
     },
   ],
 
   stats: [
     { value: 4, suffix: "+", label: "Years" },
     { value: 150, suffix: "+", label: "Projects" },
-    { value: 60, suffix: "+", label: "Clients" },
+    { value: 5, suffix: "+", label: "Clients" },
   ],
 
   /* ---------- Skills: app-icon tiles ---------- */
   tools: [
-    { name: "Premiere Pro", abbr: "Pr", bg: "#00005B", fg: "#9999FF" },
-    { name: "After Effects", abbr: "Ae", bg: "#1B0A4A", fg: "#C8A2FF" },
-    { name: "Photoshop", abbr: "Ps", bg: "#001E36", fg: "#31A8FF" },
-    { name: "Illustrator", abbr: "Ai", bg: "#330000", fg: "#FF9A00" },
-    { name: "Audition", abbr: "Au", bg: "#0B3236", fg: "#3FE0C5" },
-    { name: "DaVinci Resolve", abbr: "Dr", bg: "#1A1A1A", fg: "#FFFFFF", resolve: true },
+    // Official icons: put files at public/icons/<slug>.svg (or .png / .webp)
+    { name: "Premiere Pro", slug: "premiere-pro", abbr: "Pr", bg: "#00005B", fg: "#9999FF" },
+    { name: "After Effects", slug: "after-effects", abbr: "Ae", bg: "#1B0A4A", fg: "#C8A2FF" },
+    { name: "CapCut", slug: "capcut", abbr: "Cc", bg: "#000000", fg: "#FFFFFF", capcut: true },
   ],
 
   /* ---------- Marquee band texts ---------- */
@@ -307,8 +329,6 @@ export const portfolio = {
     { src: "/media/demo/bts-timeline.jpg", caption: "Final timeline: 47 cuts in 30 seconds", category: "Edit", shape: "square" },
   ] as Array<{ src: string; caption: string; category: "Shoot" | "Lighting" | "Set" | "Edit"; shape: "wide" | "tall" | "portrait" | "square" }>,
 
-  /* ---------- Gear ("In the bag" label-maker tapes). Edit to match your kit. ---------- */
-  kit: ["Sony FX3", "24–70mm f/2.8", "Aputure 300d", "RGB tubes", "DJI RS 3", "Rode Wireless Go", "Field monitor", "MacBook Pro"],
 
   /* ---------- Services (sticky notes) ---------- */
   // title = front of the note · description = back of the note (shown on hover / tap)

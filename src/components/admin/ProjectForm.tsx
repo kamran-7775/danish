@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Category, ProjectRecord } from "@/lib/db";
 import type { StorageMode } from "@/lib/storage";
+import { FRAME_SHAPES, projectShape } from "@/data/portfolio";
 import { saveProjectAction } from "@/app/admin/actions";
 import MediaField from "./MediaField";
 import { HueField, SubmitButton } from "./Buttons";
@@ -102,9 +103,18 @@ export default function ProjectForm({
           </label>
           <textarea id="description" name="description" className="adm-input" rows={4} defaultValue={p?.description} maxLength={1500} />
         </div>
-        <label className="adm-check">
-          <input type="checkbox" name="vertical" defaultChecked={p?.vertical} /> Vertical video (9:16: reels, TikTok, Shorts)
-        </label>
+        <div className="adm-field">
+          <label className="adm-label" htmlFor="shape">
+            Frame shape
+          </label>
+          <select id="shape" name="shape" className="adm-input" defaultValue={p ? projectShape(p) : "wide"}>
+            {FRAME_SHAPES.map((s) => (
+              <option key={s.v} value={s.v}>
+                {s.l}
+              </option>
+            ))}
+          </select>
+        </div>
         <HueField defaultValue={p?.hue ?? Math.floor(Math.random() * 360)} />
         <div className="form-actions">
           <SubmitButton>{p ? "Save changes" : "Add project"}</SubmitButton>

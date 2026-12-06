@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { dbInfo, listBts, listCategories, listProjects } from "@/lib/db";
+import { dbInfo, engagementTotals, listBts, listCategories, listProjects } from "@/lib/db";
 import { storageMode } from "@/lib/storage";
 
 export default async function Dashboard() {
-  const [projects, categories, bts] = await Promise.all([listProjects(), listCategories(), listBts()]);
+  const [projects, categories, bts, eng] = await Promise.all([listProjects(), listCategories(), listBts(), engagementTotals()]);
   const onVercel = !!process.env.VERCEL;
   const db = dbInfo();
   const storage = storageMode();
@@ -51,6 +51,25 @@ export default async function Dashboard() {
         <Link href="/admin/showreel" className="stat-card">
           <b>▶</b>
           <span>Showreel</span>
+        </Link>
+      </div>
+
+      <div className="stats-grid">
+        <div className="stat-card">
+          <b>{eng.siteViews.toLocaleString()}</b>
+          <span>Website views</span>
+        </div>
+        <div className="stat-card">
+          <b>{eng.projectViews.toLocaleString()}</b>
+          <span>Project video views</span>
+        </div>
+        <div className="stat-card">
+          <b>{eng.likes.toLocaleString()}</b>
+          <span>Likes</span>
+        </div>
+        <Link href="/admin/comments" className="stat-card">
+          <b>{eng.comments.toLocaleString()}</b>
+          <span>Comments</span>
         </Link>
       </div>
 

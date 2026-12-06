@@ -1,6 +1,17 @@
 import type { CSSProperties } from "react";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { portfolio } from "@/data/portfolio";
+
+/** Official app icon dropped into public/icons/<slug>.(svg|png|webp), if present. */
+function iconFor(slug: string): string | null {
+  for (const ext of ["svg", "png", "webp"]) {
+    if (existsSync(path.join(process.cwd(), "public", "icons", `${slug}.${ext}`))) return `/icons/${slug}.${ext}`;
+  }
+  return null;
+}
 import Counter from "./Counter";
+import ExpCards from "./ExpCards";
 import { BodyPlaceholder } from "./Placeholders";
 
 /** HELLO / EDUCATION / SKILLS / EXPERIENCE, with your photo in a design-tool selection box. */
@@ -78,11 +89,27 @@ export default function About() {
             {tools.map((t, i) => (
               <li
                 key={t.name}
-                className={`app${t.resolve ? " app--resolve" : ""}`}
+                className={`app${iconFor(t.slug) ? " app--img" : ""}`}
                 style={{ "--bg": t.bg, "--fg": t.fg, "--d": `${i * 0.06}s` } as CSSProperties}
                 title={t.name}
               >
-                {t.resolve ? <span className="app__resolve" aria-hidden="true" /> : <span aria-hidden="true">{t.abbr}</span>}
+                {iconFor(t.slug) ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img className="app__img" src={iconFor(t.slug)!} alt="" aria-hidden="true" />
+                ) : t.capcut ? (
+                  <svg className="app__capcut" viewBox="0 0 48 48" aria-hidden="true">
+                    <path
+                      d="M8 13 L24 21 L40 13 M8 35 L24 27 L40 35 M8 13 V35 M40 13 V35"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                ) : (
+                  <span aria-hidden="true">{t.abbr}</span>
+                )}
                 <span className="sr-only">{t.name}</span>
               </li>
             ))}
@@ -91,15 +118,7 @@ export default function About() {
           <h3 className="display display--sm" data-reveal>
             Experience
           </h3>
-          <ul className="plain caps exp" data-reveal>
-            {experience.map((x) => (
-              <li key={x.period + x.role}>
-                <p>{x.period}</p>
-                <p>{x.role}</p>
-                <p>{x.description}</p>
-              </li>
-            ))}
-          </ul>
+          <ExpCards items={experience} />
 
           <ul className="stats" data-reveal>
             {stats.map((s) => (

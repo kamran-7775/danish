@@ -5,7 +5,6 @@
  *  - Masonry of film frames (sprocket holes, frame numbers, red "select" circles)
  *  - Category filter chips (Shoot / Lighting / Set / Edit)
  *  - Videos play muted on hover; click any frame for a lightbox with ← → and Esc
- *  - "In the bag": your gear as label-maker tapes
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { portfolio } from "@/data/portfolio";
@@ -65,7 +64,7 @@ function Frame({ item, index, onOpen }: { item: Item; index: number; onOpen: () 
 }
 
 export default function Bts({ items: bts }: { items: Item[] }) {
-  const { kit, bands } = portfolio;
+  const { bands } = portfolio;
   // chips follow whatever categories are in use (in first-seen order)
   const CATS = useMemo(() => ["All", ...Array.from(new Set(bts.map((b) => b.category)))], [bts]);
   const [cat, setCat] = useState("All");
@@ -117,17 +116,6 @@ export default function Bts({ items: bts }: { items: Item[] }) {
               <Frame key={item.id ?? item.src} item={item} index={i} onOpen={() => setOpen(i)} />
             ))}
           </ul>
-
-          <div className="kit" data-reveal>
-            <h3 className="kit__title">In the bag</h3>
-            <ul className="kit__list">
-              {kit.map((k, i) => (
-                <li key={k} className="dymo" style={{ "--r": `${[-2, 1.5, -1, 2.5, -1.5, 1, -2.5, 0.8][i % 8]}deg` } as CSSProperties}>
-                  {k}
-                </li>
-              ))}
-            </ul>
-          </div>
         </div>
       </div>
 

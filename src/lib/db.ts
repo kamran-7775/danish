@@ -9,7 +9,7 @@ import { createClient, type Client, type InStatement } from "@libsql/client";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
-import { portfolio, type Project } from "@/data/portfolio";
+import { portfolio, isFrameShape, projectShape, type Project } from "@/data/portfolio";
 
 export type Category = { id: string; name: string; label: string; sort: number };
 export type ProjectRecord = Project & { sort: number };
@@ -28,7 +28,9 @@ const AUTH_TOKEN = (tokenVar && process.env[tokenVar]) || undefined;
 export const dbEnv = () => ({ urlVar: urlVar ?? null, tokenVar: tokenVar ?? null });
 
 /* one client per server process (also survives dev hot-reloads) */
-const g = globalThis as unknown as { __db?: Client; __dbReady?: Promise<void> };
+const g = globalThis as unknown as { __db?: Client; __dbReady?: Promise<void>; __dbSchema?: number };
+/* bump when init() adds tables/columns, so a running dev server re-runs it after a hot reload */
+const SCHEMA = 3;
 
 function client(): Client {
   if (!g.__db) {
@@ -40,6 +42,10 @@ function client(): Client {
 
 async function db(): Promise<Client> {
   const c = client();
+  if (g.__dbSchema !== SCHEMA) {
+    g.__dbSchema = SCHEMA;
+    g.__dbReady = undefined;
+  }
   if (!g.__dbReady) g.__dbReady = init(c).catch((e) => ((g.__dbReady = undefined), Promise.reject(e)));
   await g.__dbReady;
   return c;
@@ -67,9 +73,30 @@ async function init(c: Client) {
         id TEXT PRIMARY KEY, src TEXT NOT NULL, caption TEXT, category TEXT, shape TEXT,
         sort INTEGER NOT NULL DEFAULT 0)`,
       `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+      // visitor engagement. target = "site" or a project id
+      `CREATE TABLE IF NOT EXISTS stats (
+        target TEXT PRIMARY KEY, views INTEGER NOT NULL DEFAULT 0, likes INTEGER NOT NULL DEFAULT 0)`,
+      `CREATE TABLE IF NOT EXISTS view_log (
+        target TEXT NOT NULL, visitor TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY (target, visitor, day))`,
+      `CREATE TABLE IF NOT EXISTS likes (
+        target TEXT NOT NULL, visitor TEXT NOT NULL, created_at TEXT, PRIMARY KEY (target, visitor))`,
+      `CREATE TABLE IF NOT EXISTS comments (
+        id TEXT PRIMARY KEY, target TEXT NOT NULL, name TEXT NOT NULL, body TEXT NOT NULL,
+        visitor TEXT NOT NULL, created_at TEXT NOT NULL)`,
+      `CREATE INDEX IF NOT EXISTS comments_target ON comments (target, created_at)`,
+      `CREATE INDEX IF NOT EXISTS comments_visitor ON comments (visitor, created_at)`,
     ],
     "write"
   );
+  // added later: projects.shape (wide / tall / portrait / square)
+  const cols = await c.execute("PRAGMA table_info(projects)");
+  if (!cols.rows.some((r) => r.name === "shape")) {
+    try {
+      await c.execute("ALTER TABLE projects ADD COLUMN shape TEXT");
+    } catch {
+      /* another process added it first */
+    }
+  }
   const seeded = await c.execute("SELECT 1 FROM settings WHERE key = 'seeded'");
   if (seeded.rows.length) return;
 
@@ -133,6 +160,7 @@ const toProject = (r: Row): ProjectRecord => ({
   preview: str(r.preview),
   videoUrl: str(r.video_url),
   vertical: Number(r.vertical) === 1,
+  shape: isFrameShape(r.shape) ? r.shape : Number(r.vertical) === 1 ? "tall" : "wide",
   description: str(r.description),
   role: str(r.role),
   tools: (() => {
@@ -275,20 +303,21 @@ export type ProjectInput = Omit<Project, "id">;
 
 export async function saveProject(input: ProjectInput, id?: string) {
   const c = await db();
+  const shape = projectShape(input);
   const args = [input.title, input.category, input.year, input.client, input.thumbnail, input.preview, input.videoUrl,
-    input.vertical ? 1 : 0, input.description, input.role, JSON.stringify(input.tools), input.hue];
+    shape === "tall" ? 1 : 0, shape, input.description, input.role, JSON.stringify(input.tools), input.hue];
   if (id) {
     await c.execute({
       sql: `UPDATE projects SET title = ?, category = ?, year = ?, client = ?, thumbnail = ?, preview = ?, video_url = ?,
-              vertical = ?, description = ?, role = ?, tools = ?, hue = ?, updated_at = datetime('now') WHERE id = ?`,
+              vertical = ?, shape = ?, description = ?, role = ?, tools = ?, hue = ?, updated_at = datetime('now') WHERE id = ?`,
       args: [...args, id],
     });
     return id;
   }
   const newID = newId(input.title);
   await c.execute({
-    sql: `INSERT INTO projects (title, category, year, client, thumbnail, preview, video_url, vertical, description,
-            role, tools, hue, id, sort, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+    sql: `INSERT INTO projects (title, category, year, client, thumbnail, preview, video_url, vertical, shape, description,
+            role, tools, hue, id, sort, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
     args: [...args, newID, await nextSort("projects")],
   });
   return newID;
@@ -296,7 +325,16 @@ export async function saveProject(input: ProjectInput, id?: string) {
 
 export async function deleteProject(id: string) {
   const c = await db();
-  await c.execute({ sql: "DELETE FROM projects WHERE id = ?", args: [id] });
+  await c.batch(
+    [
+      { sql: "DELETE FROM projects WHERE id = ?", args: [id] },
+      { sql: "DELETE FROM stats WHERE target = ?", args: [id] },
+      { sql: "DELETE FROM likes WHERE target = ?", args: [id] },
+      { sql: "DELETE FROM view_log WHERE target = ?", args: [id] },
+      { sql: "DELETE FROM comments WHERE target = ?", args: [id] },
+    ],
+    "write"
+  );
 }
 
 export async function moveProject(id: string, dir: -1 | 1) {
@@ -361,4 +399,134 @@ export async function saveShowreel(s: Showreel) {
     sql: "INSERT INTO settings (key, value) VALUES ('showreel', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
     args: [JSON.stringify(s)],
   });
+}
+
+/* ---------------------------------------------------------------------------
+   Visitor engagement: views, likes, comments
+   target = "site" (whole website) or a project id. visitor = random id from a cookie.
+--------------------------------------------------------------------------- */
+export type Comment = { id: string; target: string; name: string; body: string; createdAt: string };
+export type Engagement = { views: number; likes: number; liked: boolean; comments: Comment[] };
+
+const toComment = (r: Row): Comment => ({
+  id: str(r.id),
+  target: str(r.target),
+  name: str(r.name),
+  body: str(r.body),
+  createdAt: str(r.created_at),
+});
+
+/** "site", or the id of an existing project. */
+export async function isValidTarget(target: string) {
+  if (target === "site") return true;
+  if (!target || target.length > 100) return false;
+  const c = await db();
+  return (await c.execute({ sql: "SELECT 1 FROM projects WHERE id = ?", args: [target] })).rows.length > 0;
+}
+
+export async function getEngagement(target: string, visitor: string | null): Promise<Engagement> {
+  const c = await db();
+  const [s, l, cm] = await c.batch(
+    [
+      { sql: "SELECT views, likes FROM stats WHERE target = ?", args: [target] },
+      { sql: "SELECT 1 FROM likes WHERE target = ? AND visitor = ?", args: [target, visitor ?? ""] },
+      { sql: "SELECT * FROM comments WHERE target = ? ORDER BY created_at DESC LIMIT 100", args: [target] },
+    ],
+    "read"
+  );
+  return {
+    views: Number(s.rows[0]?.views) || 0,
+    likes: Number(s.rows[0]?.likes) || 0,
+    liked: l.rows.length > 0,
+    comments: cm.rows.map(toComment),
+  };
+}
+
+/** Counts one view per visitor per target per day (refreshing the page doesn't inflate it). */
+export async function recordView(target: string, visitor: string) {
+  const c = await db();
+  const day = new Date().toISOString().slice(0, 10);
+  const r = await c.execute({ sql: "INSERT OR IGNORE INTO view_log (target, visitor, day) VALUES (?, ?, ?)", args: [target, visitor, day] });
+  if (r.rowsAffected > 0) {
+    await c.execute({
+      sql: "INSERT INTO stats (target, views) VALUES (?, 1) ON CONFLICT(target) DO UPDATE SET views = views + 1",
+      args: [target],
+    });
+  }
+}
+
+/** Like / unlike. One like per visitor per target. Returns whether it is now liked. */
+export async function setLike(target: string, visitor: string, like: boolean) {
+  const c = await db();
+  if (like) {
+    const r = await c.execute({
+      sql: "INSERT OR IGNORE INTO likes (target, visitor, created_at) VALUES (?, ?, datetime('now'))",
+      args: [target, visitor],
+    });
+    if (r.rowsAffected > 0)
+      await c.execute({
+        sql: "INSERT INTO stats (target, likes) VALUES (?, 1) ON CONFLICT(target) DO UPDATE SET likes = likes + 1",
+        args: [target],
+      });
+  } else {
+    const r = await c.execute({ sql: "DELETE FROM likes WHERE target = ? AND visitor = ?", args: [target, visitor] });
+    if (r.rowsAffected > 0)
+      await c.execute({ sql: "UPDATE stats SET likes = MAX(likes - 1, 0) WHERE target = ?", args: [target] });
+  }
+  return like;
+}
+
+/** Adds a comment. Throws a friendly Error when the visitor is commenting too fast. */
+export async function addComment(target: string, visitor: string, name: string, body: string) {
+  const c = await db();
+  const [recent, today] = await c.batch(
+    [
+      { sql: "SELECT 1 FROM comments WHERE visitor = ? AND created_at > datetime('now', '-30 seconds')", args: [visitor] },
+      { sql: "SELECT COUNT(*) AS n FROM comments WHERE visitor = ? AND created_at > datetime('now', '-1 day')", args: [visitor] },
+    ],
+    "read"
+  );
+  if (recent.rows.length) throw new Error("Please wait a few seconds before commenting again.");
+  if (Number(today.rows[0]?.n) >= 20) throw new Error("Comment limit reached for today.");
+  const id = randomUUID();
+  await c.execute({
+    sql: "INSERT INTO comments (id, target, name, body, visitor, created_at) VALUES (?, ?, ?, ?, ?, datetime('now'))",
+    args: [id, target, name, body, visitor],
+  });
+  return id;
+}
+
+/** Admin: latest comments across the site, with the project title. */
+export async function listAllComments(limit = 300) {
+  const c = await db();
+  const r = await c.execute({
+    sql: `SELECT cm.*, p.title AS project_title FROM comments cm LEFT JOIN projects p ON p.id = cm.target
+          ORDER BY cm.created_at DESC LIMIT ?`,
+    args: [limit],
+  });
+  return r.rows.map((x) => ({ ...toComment(x), projectTitle: str(x.project_title) }));
+}
+
+export async function deleteComment(id: string) {
+  const c = await db();
+  await c.execute({ sql: "DELETE FROM comments WHERE id = ?", args: [id] });
+}
+
+/** Admin dashboard: totals. */
+export async function engagementTotals() {
+  const c = await db();
+  const [site, all, cm] = await c.batch(
+    [
+      "SELECT views FROM stats WHERE target = 'site'",
+      "SELECT COALESCE(SUM(views), 0) AS v, COALESCE(SUM(likes), 0) AS l FROM stats WHERE target <> 'site'",
+      "SELECT COUNT(*) AS n FROM comments",
+    ],
+    "read"
+  );
+  return {
+    siteViews: Number(site.rows[0]?.views) || 0,
+    projectViews: Number(all.rows[0]?.v) || 0,
+    likes: Number(all.rows[0]?.l) || 0,
+    comments: Number(cm.rows[0]?.n) || 0,
+  };
 }
